@@ -1,6 +1,6 @@
 # Windows PowerShell 5.1 and later. Credentials stay in the local SSH client.
 $ErrorActionPreference = 'Stop'
-$QianyiPythonHash = 'ffc1249ccb025ab59515a9aab613c59a09583d488521385479efaa67e6dfce55'
+$QianyiPythonHash = 'e061a18a08996b6f57e1ac1e00de5c01fb9a633cd77e106cd874a951d345f361'
 $QianyiFrameLimit = 32MB + 8192 + 128
 $QianyiLinuxBootstrap = @'
 set -eu
@@ -10,7 +10,7 @@ trap 'rm -rf -- "$d"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
-curl --proto '=https' -fsSL --max-time 90 https://raw.githubusercontent.com/liucong552-art/qianyi/main/qianyi.py -o "$d/qianyi.py"
+curl --proto '=https' -fsSL --max-time 90 https://raw.githubusercontent.com/Promise55212/qianyi/main/qianyi.py -o "$d/qianyi.py"
 printf '%s  %s\n' "$1" "$d/qianyi.py" | sha256sum -c - >/dev/null
 python3 -I -B "$d/qianyi.py" "$2"
 '@

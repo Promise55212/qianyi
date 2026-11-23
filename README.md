@@ -1,6 +1,6 @@
 # qianyi
 
-两台已安装 [jieshu](https://github.com/liucong552-art/jieshu) 的 VPS 轮换接班。源机保持运行。目标机接管源机的 443 主节点和所有未到期的普通、WG-NAT 临时节点，同端口以源机为准，目标机独有的节点保留。源机由你在切换验证后重装。下一轮从当前生产机重新导出。
+两台已安装 [jieshu](https://github.com/Promise55212/jieshu) 的 VPS 轮换接班。源机保持运行。目标机接管源机的 443 主节点和所有未到期的普通、WG-NAT 临时节点，同端口以源机为准，目标机独有的节点保留。源机由你在切换验证后重装。下一轮从当前生产机重新导出。
 
 ## 开始前
 
@@ -23,9 +23,9 @@
     $previousTls = [Net.ServicePointManager]::SecurityProtocol
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        $body = $client.DownloadData('https://raw.githubusercontent.com/liucong552-art/qianyi/main/qianyi.ps1')
+        $body = $client.DownloadData('https://raw.githubusercontent.com/Promise55212/qianyi/main/qianyi.ps1')
         $hash = ([BitConverter]::ToString($sha256.ComputeHash($body))).Replace('-', '').ToLowerInvariant()
-        if ($hash -ne '39423302b23ac24170c04acf13811c931d3e38555169c84636a74519356cacf0') {
+        if ($hash -ne 'a81dbf7b4f5432937564d3e6d3f2d4aea120e8ab08c9385054b9453eff17957c') {
             throw '启动脚本校验失败，请重新打开 GitHub README 并复制最新命令。'
         }
     }
@@ -58,8 +58,8 @@ Windows 会用已有私钥分别登录两台 VPS，通过 SSH 把快照从源机
   trap 'exit 143' TERM
   trap 'exit 129' HUP
   curl --proto '=https' -fsSL --max-time 90 \
-    https://raw.githubusercontent.com/liucong552-art/qianyi/main/qianyi.py -o "$d/qianyi.py"
-  printf '%s  %s\n' 'ffc1249ccb025ab59515a9aab613c59a09583d488521385479efaa67e6dfce55' "$d/qianyi.py" | sha256sum -c -
+    https://raw.githubusercontent.com/Promise55212/qianyi/main/qianyi.py -o "$d/qianyi.py"
+  printf '%s  %s\n' 'e061a18a08996b6f57e1ac1e00de5c01fb9a633cd77e106cd874a951d345f361' "$d/qianyi.py" | sha256sum -c -
   python3 -I -B "$d/qianyi.py" send
 )
 ```

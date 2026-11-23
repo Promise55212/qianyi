@@ -37,7 +37,7 @@ MAX_PACKET = 32 * 1024 * 1024
 MAX_STATE_FILE = 1024 * 1024
 SSH_FRAME = re.compile(rb"QYSSH1 ([1-9][0-9]{0,8}) ([0-9a-f]{64})\n")
 MAX_SSH_PREAMBLE = 8192
-SOURCE_URL = "https://raw.githubusercontent.com/liucong552-art/qianyi/main/qianyi.py"
+SOURCE_URL = "https://raw.githubusercontent.com/Promise55212/qianyi/main/qianyi.py"
 STATE = "/var/lib/vless-reality"
 LOCK_DIR = "/run/vless-reality"
 XRAY_DIR = "/usr/local/etc/xray"
@@ -55,7 +55,7 @@ MAIN_DEFAULTS = "/etc/default/vless-reality"
 JOURNAL = f"{STATE}/.qianyi-recovery.json"
 TRAFFIC_PROGRAM = "/usr/local/sbin/vless_traffic"
 TRAFFIC_SHA256 = "8aba583afe39c5c8ad21efa6c4b2616ef4f47080d5810484a194b3ea5979af49"
-TRAFFIC_URL = "https://raw.githubusercontent.com/liucong552-art/jieshu/3e1972393cd9e6f097b27b76f919a649def61ae4/traffic.py"
+TRAFFIC_URL = "https://raw.githubusercontent.com/Promise55212/jieshu/3e1972393cd9e6f097b27b76f919a649def61ae4/traffic.py"
 TRAFFIC_TABLE = "vr_daily_traffic"
 TRAFFIC_UNITS = {
     "vless-traffic.service": """[Unit]

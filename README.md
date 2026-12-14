@@ -6,8 +6,8 @@
 
 - 两台 VPS 均须已有标准的 `jieshu` 443 主节点、一致的 `jieshu` 运行代码和实际 Xray 版本（同架构还须匹配 Xray 二进制 SHA-256）、Python 3.10+、systemd、nftables、`ss` 和 `curl`。两台 VPS 直接传输时，源机还需要 OpenSSL。
 - Windows 一键方式需要能用同一个私钥从 Windows 登录两台 VPS，并已核对两台的 SSH 主机指纹。两台 VPS 直接传输方式则使用目标机到源机的 root SSH 和 TCP 本地转发。
-- WG-NAT 节点使用目标机已有的同名 WireGuard 接口。预检会检查其标记路由和最近握手，路由短暂刷新时自动重试，持续异常则停止迁移。迁入节点改用目标机的 mark、路由表和优先级。
-- 工具预检目标机 Xray 配置和 WG-NAT 运行配置。端口冲突、未知归属、节点暂停或目标端口的实例专属限速会阻止接管。源机限速不随节点导出，目标机现有的新版独立限速按原规则运行。
+- 跨账号迁移请两端统一使用本仓库的迁移工具。仅对已核实只差回填下载地址的两版 jieshu-wg 允许哈希不同，其他运行指纹仍须一致。WG-NAT 节点使用目标机已有的同名 WireGuard 接口。预检会检查其标记路由和最近握手，路由短暂刷新时自动重试，持续异常则停止迁移。迁入节点改用目标机的 mark、路由表和优先级。
+- 工具预检目标机 Xray 配置和 WG-NAT 运行配置。端口冲突、未知归属、节点暂停或目标端口的实例专属限速会阻止接管。源机限速不随节点导出，目标机现有的新版独立限速按原规则运行。仅未设置 owner 字段的有效 TBF 策略视为独立限速。迁移涉及的端口若存在空值、非法标记或源端实例失配，预检会拒绝迁移。
 - 迁入端口的原生黑白名单随节点迁移。节点专属规则绑定目标机的节点实例，独立规则保持独立。未知或冲突的归属须先用 jieshu 处理。
 - 源端有每日流量历史时，两端须通过 jieshu 预装通过 SHA-256 校验的原生每日流量组件。工具兼容受支持的新旧采集器，目标使用自己的计数器继续累计最近 30 个北京时间自然日的记录。旧采集器遇到晚于本机日期的记录时，须先校准时钟或更新采集器再继续。
 
@@ -25,7 +25,7 @@
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         $body = $client.DownloadData('https://raw.githubusercontent.com/Promise55212/qianyi/main/qianyi.ps1')
         $hash = ([BitConverter]::ToString($sha256.ComputeHash($body))).Replace('-', '').ToLowerInvariant()
-        if ($hash -ne 'a547638c2461fe0504eaf42ea81f8e263937372c2b30c690f98c7831b6936814') {
+        if ($hash -ne '20391cc3cf40fa3fb01ce4d5cc8187bea235acec0e4e1e061c9716d13917e50b') {
             throw '启动脚本校验失败，请重新打开 GitHub README 并复制最新命令。'
         }
     }
@@ -59,7 +59,7 @@ Windows 会用已有私钥分别登录两台 VPS，通过 SSH 把快照从源机
   trap 'exit 129' HUP
   curl --proto '=https' -fsSL --max-time 90 \
     https://raw.githubusercontent.com/Promise55212/qianyi/main/qianyi.py -o "$d/qianyi.py"
-  printf '%s  %s\n' '412b6b37319b0c1f315dd33993bd4430429bdc48ae6e4b37a1fa086b2aa3c010' "$d/qianyi.py" | sha256sum -c -
+  printf '%s  %s\n' '27b8682eedae4fae94209fa04392d0f092606a892780675372442003e07e221d' "$d/qianyi.py" | sha256sum -c -
   python3 -I -B "$d/qianyi.py" send
 )
 ```

@@ -130,6 +130,7 @@ PROFILE = (
     f"{SBIN}/vless_temp_sub.sh",
 )
 PORT_PROFILE = "/usr/local/lib/jieshu-portstate.py"
+TBF_STATE = "/var/lib/portbw-tbf/policies.json"
 WG_MANAGER = f"{SBIN}/jieshu-wg"
 NAT_PROFILE = f"{SBIN}/vless_nat_preflight.sh"
 LEGACY = {
@@ -531,6 +532,34 @@ def rule_owner(node):
     created = node.meta.get("CREATE_EPOCH", "")
     number(created, "CREATE_EPOCH", 1)
     return sha("\0".join((node.tag, created, node.meta["UUID"])).encode())[:32]
+
+
+def check_tbf(ports, source_nodes=None):
+    """Check only the incoming ports. TBF configuration never enters the snapshot."""
+    if not exists(TBF_STATE):
+        return set()
+    config = decode_json(secure_read(TBF_STATE))
+    require(isinstance(config, dict) and type(config.get("version")) is int and config["version"] == 1
+            and isinstance(config.get("ports"), dict) and isinstance(config.get("iface"), str)
+            and re.fullmatch(r"[A-Za-z0-9_.:-]{1,15}", config["iface"]), "TBF 配置版本或格式异常")
+    policies = config["ports"]
+    present = {p for p in ports if str(p) in policies}
+    for port in present:
+        rule = policies[str(port)]
+        require(isinstance(rule, dict) and isinstance(rule.get("base"), dict)
+                and all(type(rule["base"].get(d)) is int and rule["base"][d] >= 0 for d in ("up", "down"))
+                and isinstance(rule.get("revision"), str) and OWNER.fullmatch(rule["revision"]),
+                f"端口 {port} TBF 策略格式异常")
+        # Only absence denotes an independent policy. Empty/null owners are corrupt.
+        if "owner" not in rule:
+            continue
+        owner = rule["owner"]
+        require(isinstance(owner, str) and OWNER.fullmatch(owner), f"端口 {port} TBF 限速归属异常")
+        require(source_nodes is not None, f"目标端口 {port} 有实例归属的限速策略，须先处理")
+        node = source_nodes[port]
+        expected = sha(("main\0main\0" + node.meta["UUID"]).encode())[:32] if node.main else rule_owner(node)
+        require(owner == expected, f"源端口 {port} TBF 限速实例不匹配")
+    return present
 
 
 def ban_entry(port, network, owner=""):
@@ -1074,32 +1103,30 @@ source {LIB}/iplimit-lib.sh
         return {item["table"]["name"] for item in data["nftables"]
                 if "table" in item and item["table"].get("family") == "inet"}
 
-    def check_optional_policies(self, ports, *, source=False):
+    def check_optional_policies(self, ports, *, source=None):
         tables = self.tables()
         paused = {port for port in ports if f"pause_vless_{port}" in tables
                   or exists(f"/var/lib/jieshu/node-pauses/{port}")}
         require(not paused, f"待迁端口有暂停或封禁策略，请先处理 {sorted(paused)}")
-        if source:
+        limited = check_tbf(ports, source)
+        if source is not None:
             return
         bandwidth = {port for port in ports if exists(f"/var/lib/portbw/ports/{port}.json")}
         if "pbw_policy" in tables:
             raw = self.run("nft", "-n", "list", "table", "inet", "pbw_policy").stdout
             bandwidth |= ports & {int(port) for port in re.findall(r'comment "pbw-(\d+)-', raw)}
         require(not bandwidth, f"无法确认目标旧版限速归属，须先单独处理 {sorted(bandwidth)}")
-        state = "/var/lib/portbw-tbf/policies.json"
-        policies = decode_json(secure_read(state))["ports"] if exists(state) else {}
         inspect = """import json,runpy,sys
 ports = runpy.run_path(sys.argv[1])["inspect_ports"]()
 print(json.dumps({port: sorted(ports.get(port, ())) for port in map(int, sys.argv[2:])}))"""
         reasons = decode_json(self.run("python3", "-I", "-c", inspect, PORT_PROFILE, *sorted(ports)).stdout)
         for port in ports:
-            rule = policies.get(str(port), {})
-            require(isinstance(rule, dict) and not rule.get("owner"),
-                    f"目标端口 {port} 有实例归属的限速策略，须先处理")
+            require(("TBF 策略" in reasons[str(port)]) == (port in limited),
+                    f"目标端口 {port} TBF 策略与端口检查结果不一致")
             managed = {"VLESS 节点", "系统监听", "quota", "iplimit", "vr_pq", "vr_iplimit",
                        "白名单持久化配置", "白名单开机恢复", f"s5wl_{port}",
                        "jsh_cidrban", "jsh-cidrban.nft"}
-            if str(port) in policies:
+            if port in limited:
                 managed.update(("TBF 策略", "TBF 内核 IFB", "TBF 内核过滤规则"))
             unknown = set(reasons[str(port)]) - managed
             require(not unknown, f"目标端口 {port} 有其他资源或归属未知：{', '.join(sorted(unknown))}")
@@ -1665,7 +1692,7 @@ def source_bundle(host):
         nodes = [host.read_node(entry) for entry in current.values()
                  if entry.main or entry.expiry > now]
         by_port = {node.port: node for node in nodes}
-        host.check_optional_policies(set(by_port), source=True)
+        host.check_optional_policies(set(by_port), source=by_port)
         listeners = host.inspect_owners(set(by_port), by_port)
         for node in nodes:
             host.check_unit(node)

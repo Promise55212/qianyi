@@ -759,6 +759,23 @@ class TransactionTests(unittest.TestCase):
                 with self.assertRaises(q.MigrationError):
                     self.host.check_optional_policies({40000})
 
+    def test_wg_cross_account_only_allows_known_coordinator_pair(self):
+        incoming = node("vless-temp-cross", 40000, nat=True)
+        data = q.decode_json(packet([node("main", 443), incoming]))
+        source, target = q.WG_COORDINATORS
+        self.host.profile = lambda nat: {q.WG_MANAGER: target, q.NAT_PROFILE: "b"*64}
+        for remote in ({q.WG_MANAGER: "0"*64, q.NAT_PROFILE: "b"*64},
+                       {q.WG_MANAGER: source, q.NAT_PROFILE: source},
+                       {q.NAT_PROFILE: "b"*64}):
+            data["profile"] = remote
+            with self.assertRaisesRegex(q.MigrationError, "运行代码不一致"):
+                q.apply_bundle(self.host, q.encode_json(data))
+            self.assertEqual(self.host.actions, [])
+        data["profile"] = {q.WG_MANAGER: source, q.NAT_PROFILE: "b"*64}
+        q.apply_bundle(self.host, q.encode_json(data))
+        self.assertEqual(self.current(40000).url, incoming.url)
+        self.assert_clean()
+
     def test_port_profile_change_rejected_before_mutation(self):
         self.host.profile = lambda nat: {"test": "profile", q.PORT_PROFILE: "b" * 64}
         with self.assertRaisesRegex(q.MigrationError, "运行代码不一致"):

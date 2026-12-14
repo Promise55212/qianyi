@@ -132,6 +132,11 @@ PROFILE = (
 PORT_PROFILE = "/usr/local/lib/jieshu-portstate.py"
 TBF_STATE = "/var/lib/portbw-tbf/policies.json"
 WG_MANAGER = f"{SBIN}/jieshu-wg"
+# These builds differ only in the receiver bootstrap repository URL.
+WG_COORDINATORS = (
+    "9f7ceb164df70a1d2008e54de762ed52be972975a9702f3e65ff3afd8123b625",
+    "16cb42f162fee310b3bd5bc37dcac5830cc44eee3558126bb3ee111ef37248de",
+)
 NAT_PROFILE = f"{SBIN}/vless_nat_preflight.sh"
 LEGACY = {
     "/root/jieshu_transfer.py": "f2b69aa4024671ea45f590028fe73b6b22c05ed8ec085046873b69a193a2df3f",
@@ -1901,9 +1906,12 @@ def apply_bundle(host, packet):
                 f"Xray 实际版本不一致（源 {xray['version']}，目标 {actual['version']}）")
         require(actual["arch"] != xray["arch"] or actual["sha256"] == xray["sha256"],
                 f"Xray 二进制 SHA-256 不一致（{actual['arch']}，源 {xray['sha256']}，目标 {actual['sha256']}）")
-        installed = host.profile(any(node.nat for node in all_incoming))
+        nat = any(node.nat for node in all_incoming)
+        installed = host.profile(nat)
         different = sorted(path for path in installed.keys() | profile.keys()
-                           if installed.get(path) != profile.get(path))
+                           if installed.get(path) != profile.get(path)
+                           and not (nat and path == WG_MANAGER and installed.get(path) in WG_COORDINATORS
+                                    and profile.get(path) in WG_COORDINATORS))
         require(not different, f"两端 jieshu 运行代码不一致：{', '.join(different)}")
         now = int(time.time())
         incoming = [node for node in all_incoming if not expired(node, now)]

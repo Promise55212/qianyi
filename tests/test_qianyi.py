@@ -233,7 +233,7 @@ class FakeHost(q.Host):
         if set(self.inspect_owners(set(by_port), by_port)) != set(by_port):
             raise q.MigrationError("simulated listener check")
 
-    def check_optional_policies(self, _ports, *, source=False):
+    def check_optional_policies(self, _ports, *, source=None):
         pass
 
     def capture_ip_slots(self, value):
@@ -683,6 +683,87 @@ class TransactionTests(unittest.TestCase):
             q.apply_bundle(self.host, packet(nodes, daily=daily_payload(nodes)))
         self.assertFalse(any(path.exists() for path in q.daily_files()))
         self.assertEqual(self.current(443), self.main)
+        self.assert_clean()
+
+    def tbf_fixture(self, reasons):
+        path = self.host.work / "policies.json"
+        self.enterContext(patch.object(q, "TBF_STATE", path))
+        # Use the real policy preflight and substitute only OS port inventory.
+        self.host.check_optional_policies = q.Host.check_optional_policies.__get__(self.host)
+        run = self.host.run
+
+        def inventory(*args, **kwargs):
+            if args[:3] == ("python3", "-I", "-c"):
+                self.assertEqual(args[4], q.PORT_PROFILE)
+                rows = {str(p): reasons.get(int(p), []) for p in args[5:]}
+                return SimpleNamespace(stdout=q.encode_json(rows).decode())
+            return run(*args, **kwargs)
+
+        self.host.run = inventory
+        return path, dict(revision="b" * 32, base=dict(up=40000000, down=50000000), auto=None)
+
+    def test_tbf_target_rejects_owner_even_if_false_before_mutation(self):
+        path, rule = self.tbf_fixture({40000: ["TBF 策略"]})
+        bundle = packet([node("main", 443), node("vless-temp-new", 40000)])
+        for owner in ("", None, False, 0, [], {}, " ", "bad", "a" * 32, q.rule_owner(self.old)):
+            with self.subTest(owner=owner):
+                data = q.encode_json(dict(version=1, iface="eth0", ports={"40000": dict(rule, owner=owner)}))
+                path.write_bytes(data)
+                with self.assertRaisesRegex(q.MigrationError, "限速"):
+                    q.apply_bundle(self.host, bundle)
+                self.assertEqual(path.read_bytes(), data)
+                self.assertEqual(self.host.actions, [])
+                self.assertEqual(self.current(40000).url, self.old.url)
+                self.assert_clean()
+
+    def test_tbf_independent_survives_rollback_and_takeover(self):
+        path, rule = self.tbf_fixture({40000: ["TBF 策略", "TBF 内核 IFB", "TBF 内核过滤规则"]})
+        data = q.encode_json(dict(version=1, iface="eth0", ports={
+            "40000": rule, "40001": dict(rule, owner=q.rule_owner(self.keep))}))
+        path.write_bytes(data)
+        new = node("vless-temp-new", 40000)
+        bundle = packet([node("main", 443), new])
+        self.host.fail_start = new.unit
+        with self.assertRaisesRegex(q.MigrationError, "simulated start failure"):
+            q.apply_bundle(self.host, bundle)
+        self.assertEqual(path.read_bytes(), data)
+        self.assertEqual(self.current(40000).url, self.old.url)
+        self.assert_clean()
+        q.apply_bundle(self.host, bundle)
+        self.assertEqual(path.read_bytes(), data)
+        self.assertEqual(self.current(40000).meta["UUID"], new.meta["UUID"])
+        self.assertEqual(self.current(40001).url, self.keep.url)
+        self.assert_clean()
+
+    def test_tbf_source_excluded_and_mismatched_instance_rejected(self):
+        path, rule = self.tbf_fixture({})
+        ports = {"40000": dict(rule, owner=q.rule_owner(self.old)),
+                 "443": dict(rule, owner=q.sha(("main\0main\0" + self.main.meta["UUID"]).encode())[:32])}
+        path.write_bytes(q.encode_json(dict(version=1, iface="eth0", ports=ports)))
+        snapshot = q.decode_json(q.source_bundle(self.host))
+        self.assertNotIn("revision", str(snapshot))
+        self.assertNotIn("portbw", str(snapshot))
+        for owner in (None, "", "e" * 32):
+            ports["40000"]["owner"] = owner
+            path.write_bytes(q.encode_json(dict(version=1, iface="eth0", ports=ports)))
+            with self.assertRaisesRegex(q.MigrationError, "限速"):
+                q.source_bundle(self.host)
+
+    def test_tbf_malformed_unknown_and_unregistered_kernel_policies(self):
+        reasons = {40000: ["TBF 内核 IFB"]}
+        path, rule = self.tbf_fixture(reasons)
+        for version, ports in ((1, {}), (1, {"40000": rule}), (1, {"40000": {}}),
+                               (1, {"40000": None}), (2, {"40000": rule})):
+            with self.subTest(version=version, ports=ports):
+                path.write_bytes(q.encode_json(dict(version=version, iface="eth0", ports=ports)))
+                with self.assertRaises(q.MigrationError):
+                    self.host.check_optional_policies({40000})
+
+    def test_port_profile_change_rejected_before_mutation(self):
+        self.host.profile = lambda nat: {"test": "profile", q.PORT_PROFILE: "b" * 64}
+        with self.assertRaisesRegex(q.MigrationError, "运行代码不一致"):
+            q.apply_bundle(self.host, packet([node("main", 443)]))
+        self.assertEqual(self.host.actions, [])
         self.assert_clean()
 
     def test_xray_version_and_binary_mismatch_stop_before_mutation(self):
